@@ -1,0 +1,8 @@
+{
+  "name": "Gaëtan Macquart — Parcours & Studio Biographique",
+  "description": "Rassemblez vos notebooks, Google Docs et notes personnelles pour structurer votre parcours et générer votre page web biographique.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
