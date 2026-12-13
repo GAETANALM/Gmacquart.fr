@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { PageId } from '../App';
+import type { PageId } from '../data/navigationConfig';
 
 export type ToolCategoryId =
   | 'informatique-linux'

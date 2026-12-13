@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { PageId } from '../App';
+import type { PageId } from '../data/navigationConfig';
 import { MessageTag, PublicSiteMessage } from '../types';
 import { AdminSiteSettings } from '../data/adminBackofficeStore';
 import { ManagedCustomCardsSection, PageOverrideBanner } from './ManagedCustomCardsSection';
@@ -76,7 +76,7 @@ export const ContactSectionView: React.FC<ContactSectionViewProps> = ({
     Array.isArray(initialDraft.proposedTags) ? initialDraft.proposedTags : []
   );
   const [wantsPublic, setWantsPublic] = useState(
-    typeof initialDraft.wantsPublic === 'boolean' ? initialDraft.wantsPublic : true
+    typeof initialDraft.wantsPublic === 'boolean' ? initialDraft.wantsPublic : false
   );
   const [honeypotWebsite, setHoneypotWebsite] = useState('');
   const [isSending, setIsSending] = useState(false);
@@ -107,7 +107,7 @@ export const ContactSectionView: React.FC<ContactSectionViewProps> = ({
         body ||
         selectedTags.length > 0 ||
         proposedTags.length > 0 ||
-        !wantsPublic;
+        wantsPublic;
       if (!hasContent) {
         window.sessionStorage.removeItem(CONTACT_DRAFT_STORAGE_KEY);
       } else {
@@ -511,8 +511,10 @@ export const ContactSectionView: React.FC<ContactSectionViewProps> = ({
                 className="mt-0.5 w-4 h-4 accent-[#163029] rounded shrink-0"
               />
               <span className="text-xs text-[#2D1F14] leading-relaxed">
-                <strong>Proposer en commentaire public</strong> (tout message reste masqué tant
-                qu’il n’a pas été validé dans l’Atelier Admin ; décochez pour un message privé).
+                <strong>Consentement de publication publique (optionnel) :</strong> j’accepte que mon
+                prénom/pseudo, le sujet, les tags et ce message soient affichés publiquement sur le
+                mur du site après validation par l’administrateur (laissez décoché pour un message
+                strictement privé).
               </span>
             </label>
 
@@ -548,6 +550,21 @@ export const ContactSectionView: React.FC<ContactSectionViewProps> = ({
                 </span>
               )}
             </div>
+
+            <p className="text-[11px] text-[#4B3626] leading-relaxed pt-1 border-t border-[#B47846]/20">
+              <strong>Données personnelles :</strong> votre message et votre e-mail facultatif sont
+              chiffrés sur le serveur afin de traiter votre demande et modérer le mur public.
+              L’e-mail est effacé 90 jours après lecture et les messages privés sont purgés après
+              180 jours. Vous disposez d’un droit d’accès, de rectification et de suppression —{' '}
+              <button
+                type="button"
+                onClick={() => onNavigatePage('confidentialite')}
+                className="font-semibold text-[#0369A1] underline"
+              >
+                Consulter la politique de confidentialité
+              </button>
+              .
+            </p>
           </form>
         </div>
       </section>

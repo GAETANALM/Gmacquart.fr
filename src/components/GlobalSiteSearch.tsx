@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { GalleryPhotoItem, WorkbookItem } from '../types';
-import { PageId } from '../App';
+import type { PageId } from '../data/navigationConfig';
 import {
   UnifiedPlaylist,
   flattenAllTracks,

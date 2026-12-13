@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { PageId } from '../App';
+import type { PageId } from '../data/navigationConfig';
 import { GalleryPhotoItem, WorkbookItem } from '../types';
 import {
   ALL_DEFAULT_MANAGED_CARDS,
@@ -323,6 +323,8 @@ export const PageBlockRenderer: React.FC<PageBlockRendererProps> = ({
                     src={safeImg}
                     alt={block.imageAlt || block.title}
                     referrerPolicy="no-referrer"
+                    loading="eager"
+                    fetchPriority="high"
                     decoding="async"
                     onError={() =>
                       setBrokenImages((prev) => ({ ...prev, [imgKey]: true }))

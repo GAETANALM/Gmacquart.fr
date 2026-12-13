@@ -1,4 +1,5 @@
 import React from 'react';
+import { isDynamicImportError } from '../utils/lazyWithRetry';
 
 interface AppErrorBoundaryProps {
   children: React.ReactNode;
@@ -10,6 +11,7 @@ interface AppErrorBoundaryProps {
 
 interface AppErrorBoundaryState {
   hasError: boolean;
+  isChunkError: boolean;
 }
 
 export class AppErrorBoundary extends React.Component<
@@ -18,16 +20,19 @@ export class AppErrorBoundary extends React.Component<
 > {
   constructor(props: AppErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false };
+    this.state = { hasError: false, isChunkError: false };
   }
 
-  static getDerivedStateFromError(): AppErrorBoundaryState {
-    return { hasError: true };
+  static getDerivedStateFromError(error: unknown): AppErrorBoundaryState {
+    return {
+      hasError: true,
+      isChunkError: isDynamicImportError(error),
+    };
   }
 
   componentDidUpdate(prevProps: AppErrorBoundaryProps): void {
     if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
-      this.setState({ hasError: false });
+      this.setState({ hasError: false, isChunkError: false });
     }
   }
 
@@ -36,6 +41,14 @@ export class AppErrorBoundary extends React.Component<
       console.error('Section render error:', error);
     }
   }
+
+  private handleRetry = (): void => {
+    if (this.state.isChunkError && typeof window !== 'undefined') {
+      window.location.reload();
+      return;
+    }
+    this.setState({ hasError: false, isChunkError: false });
+  };
 
   render(): React.ReactNode {
     if (!this.state.hasError) {
@@ -57,11 +70,15 @@ export class AppErrorBoundary extends React.Component<
           Atelier · Récupération d’affichage
         </p>
         <h2 className="font-display text-2xl font-semibold text-[#11241E]">{title}</h2>
-        <p className="text-sm text-[#2F4E42] leading-relaxed">{description}</p>
+        <p className="text-sm text-[#2F4E42] leading-relaxed">
+          {this.state.isChunkError
+            ? 'Le module vient d’être mis à jour sur le serveur. Cliquez sur Réessayer pour recharger la dernière version.'
+            : description}
+        </p>
         <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
           <button
             type="button"
-            onClick={() => this.setState({ hasError: false })}
+            onClick={this.handleRetry}
             className="min-h-[42px] px-4 py-2 rounded-xl bg-[#163029] text-[#F4FAF6] text-xs font-semibold hover:bg-[#1E4339] transition-colors"
           >
             Réessayer
@@ -70,7 +87,7 @@ export class AppErrorBoundary extends React.Component<
             <button
               type="button"
               onClick={() => {
-                this.setState({ hasError: false });
+                this.setState({ hasError: false, isChunkError: false });
                 onResetHome();
               }}
               className="min-h-[42px] px-4 py-2 rounded-xl bg-[#E7F4FB] border border-[#0284C7]/30 text-[#0369A1] text-xs font-semibold hover:bg-[#D5ECF9] transition-colors"

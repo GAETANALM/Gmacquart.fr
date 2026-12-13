@@ -2691,7 +2691,13 @@ export const AdminPageBlocksEditor: React.FC<AdminPageBlocksEditorProps> = ({
               blocks={previewBlocks}
               adminSettings={adminSettings}
               onNavigatePage={(p) => {
-                if (p !== 'admin') onNavigatePublicPage(p);
+                if (
+                  p !== 'admin' &&
+                  p !== 'mentions-legales' &&
+                  p !== 'confidentialite'
+                ) {
+                  onNavigatePublicPage(p);
+                }
               }}
               onDiscussTopic={() => onNavigatePublicPage('contact')}
               galleryItems={galleryItems}

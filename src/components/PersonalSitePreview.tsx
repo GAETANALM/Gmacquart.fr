@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AdminAuthSource,
   GalleryCategory,
@@ -8,24 +8,34 @@ import {
   SiteContentConfig,
   WorkbookItem,
 } from '../types';
-import { PageId } from '../App';
+import type { PageId } from '../data/navigationConfig';
 import type { DedicatedThemePageId } from './ThemePagesViews';
 import { UnifiedPlaylist, UnifiedPlaylistTrack } from '../data/playlistLibrary';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 
-const WorkbookSectionView = lazy(() =>
-  import('./BlogWorkbookAdminViews').then((m) => ({ default: m.WorkbookSectionView }))
+const WorkbookSectionView = lazyWithRetry(
+  () => import('./BlogWorkbookAdminViews').then((m) => ({ default: m.WorkbookSectionView })),
+  'WorkbookSectionView'
 );
-const AdminBackofficeView = lazy(() =>
-  import('./AdminBackofficeView').then((m) => ({ default: m.AdminBackofficeView }))
+const AdminBackofficeView = lazyWithRetry(
+  () => import('./AdminBackofficeView').then((m) => ({ default: m.AdminBackofficeView })),
+  'AdminBackofficeView'
 );
-const ThemePagesViews = lazy(() =>
-  import('./ThemePagesViews').then((m) => ({ default: m.ThemePagesViews }))
+const ThemePagesViews = lazyWithRetry(
+  () => import('./ThemePagesViews').then((m) => ({ default: m.ThemePagesViews })),
+  'ThemePagesViews'
 );
-const OutilsUtilisesView = lazy(() =>
-  import('./OutilsUtilisesView').then((m) => ({ default: m.OutilsUtilisesView }))
+const OutilsUtilisesView = lazyWithRetry(
+  () => import('./OutilsUtilisesView').then((m) => ({ default: m.OutilsUtilisesView })),
+  'OutilsUtilisesView'
 );
-const ContactSectionView = lazy(() =>
-  import('./ContactSectionView').then((m) => ({ default: m.ContactSectionView }))
+const ContactSectionView = lazyWithRetry(
+  () => import('./ContactSectionView').then((m) => ({ default: m.ContactSectionView })),
+  'ContactSectionView'
+);
+const LegalPagesView = lazyWithRetry(
+  () => import('./LegalPagesView').then((m) => ({ default: m.LegalPagesView })),
+  'LegalPagesView'
 );
 import {
   AdminSiteSettings,
@@ -1255,7 +1265,7 @@ export const PersonalSitePreview: React.FC<PersonalSitePreviewProps> = ({
   const [galleryRailIdx, setGalleryRailIdx] = useState(0);
   const galleryRailDrag = useMouseDragRail(galleryRailRef);
 
-  // Section 05: Boîte à idées (idées, votes & pistes d'atelier)
+  // Section 05: Boîte à idées (votes, coches et idées partagés sur le serveur)
   const [notebookFilter, setNotebookFilter] = useState<'all' | NotebookCategory>('all');
   const [checkedNoteIds, setCheckedNoteIds] = useState<string[]>(() => {
     try {
@@ -1273,6 +1283,17 @@ export const PersonalSitePreview: React.FC<PersonalSitePreviewProps> = ({
       return {};
     }
   });
+  const [serverVoteCounts, setServerVoteCounts] = useState<
+    Record<string, { like: number; dislike: number }>
+  >({});
+  const [ownedNoteTokens, setOwnedNoteTokens] = useState<Record<string, string>>(() => {
+    try {
+      const raw = window.localStorage.getItem('gm-atelier-ideabox-owned-tokens-v1');
+      return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    } catch {
+      return {};
+    }
+  });
   const [customNotes, setCustomNotes] = useState<NotebookEntry[]>(() => {
     try {
       const raw = window.localStorage.getItem('gm-atelier-notebook-custom-v1');
@@ -1284,11 +1305,45 @@ export const PersonalSitePreview: React.FC<PersonalSitePreviewProps> = ({
   const [newNoteTitle, setNewNoteTitle] = useState('');
   const [newNoteCategory, setNewNoteCategory] = useState<NotebookCategory>('intellectuel');
   const [newNotePrompt, setNewNotePrompt] = useState('');
+  const [ideaboxNotice, setIdeaboxNotice] = useState<string | null>(null);
+
+  const applyServerIdeaboxState = useCallback(
+    (data: {
+      votes?: Record<string, { like: number; dislike: number }>;
+      checkedNoteIds?: string[];
+      customNotes?: NotebookEntry[];
+    }) => {
+      if (data.votes && typeof data.votes === 'object') {
+        setServerVoteCounts(data.votes);
+      }
+      if (Array.isArray(data.checkedNoteIds)) {
+        setCheckedNoteIds(data.checkedNoteIds);
+      }
+      if (Array.isArray(data.customNotes)) {
+        setCustomNotes(data.customNotes);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/ideabox')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data && typeof data === 'object') {
+          applyServerIdeaboxState(data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [applyServerIdeaboxState]);
 
   useEffect(() => {
     try {
       window.localStorage.setItem('gm-atelier-notebook-checks-v1', JSON.stringify(checkedNoteIds));
-      window.dispatchEvent(new CustomEvent('gm-atelier-local-change', { detail: { key: 'gm-atelier-notebook-checks-v1' } }));
     } catch {
       // Ignore storage restrictions
     }
@@ -1297,7 +1352,6 @@ export const PersonalSitePreview: React.FC<PersonalSitePreviewProps> = ({
   useEffect(() => {
     try {
       window.localStorage.setItem('gm-atelier-ideabox-votes-v1', JSON.stringify(noteVotes));
-      window.dispatchEvent(new CustomEvent('gm-atelier-local-change', { detail: { key: 'gm-atelier-ideabox-votes-v1' } }));
     } catch {
       // Ignore storage restrictions
     }
@@ -1305,68 +1359,162 @@ export const PersonalSitePreview: React.FC<PersonalSitePreviewProps> = ({
 
   useEffect(() => {
     try {
+      window.localStorage.setItem(
+        'gm-atelier-ideabox-owned-tokens-v1',
+        JSON.stringify(ownedNoteTokens)
+      );
+    } catch {
+      // Ignore storage restrictions
+    }
+  }, [ownedNoteTokens]);
+
+  useEffect(() => {
+    try {
       window.localStorage.setItem('gm-atelier-notebook-custom-v1', JSON.stringify(customNotes));
-      window.dispatchEvent(new CustomEvent('gm-atelier-local-change', { detail: { key: 'gm-atelier-notebook-custom-v1' } }));
     } catch {
       // Ignore storage restrictions
     }
   }, [customNotes]);
 
   const toggleNoteChecked = (id: string) => {
+    const nextChecked = !checkedNoteIds.includes(id);
     setCheckedNoteIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+      nextChecked ? Array.from(new Set([...prev, id])) : prev.filter((item) => item !== id)
     );
+    fetch('/api/ideabox/check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ noteId: id, checked: nextChecked }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data) applyServerIdeaboxState(data);
+      })
+      .catch(() => {});
   };
 
   const toggleNoteVote = (id: string, vote: 'like' | 'dislike') => {
+    const prevVote = noteVotes[id] || null;
+    const nextVote = prevVote === vote ? null : vote;
+
     setNoteVotes((prev) => {
-      if (prev[id] === vote) {
-        const next = { ...prev };
-        delete next[id];
-        return next;
+      const copy = { ...prev };
+      if (!nextVote) {
+        delete copy[id];
+      } else {
+        copy[id] = nextVote;
       }
-      return { ...prev, [id]: vote };
+      return copy;
     });
+
+    setServerVoteCounts((prev) => {
+      const cur = prev[id] || { like: 0, dislike: 0 };
+      let like = cur.like;
+      let dislike = cur.dislike;
+      if (prevVote === 'like' && like > 0) like -= 1;
+      if (prevVote === 'dislike' && dislike > 0) dislike -= 1;
+      if (nextVote === 'like') like += 1;
+      if (nextVote === 'dislike') dislike += 1;
+      return { ...prev, [id]: { like, dislike } };
+    });
+
+    fetch('/api/ideabox/vote', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ noteId: id, prevVote, nextVote }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data) applyServerIdeaboxState(data);
+      })
+      .catch(() => {});
   };
 
-  const handleAddCustomNote = (e: React.FormEvent) => {
+  const handleAddCustomNote = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedTitle = newNoteTitle.trim();
     const trimmedPrompt = newNotePrompt.trim();
-    if (!trimmedTitle) return;
-    const catMeta =
-      NOTEBOOK_FILTERS.find((f) => f.id === newNoteCategory)?.label || 'Intellectuel & Philosophie';
-    const created: NotebookEntry = {
-      id: `custom-${Date.now()}`,
-      category: newNoteCategory,
-      categoryLabel: catMeta,
-      title: trimmedTitle,
-      prompt: trimmedPrompt || 'Idée personnelle ajoutée dans la boîte à idées.',
-      targetPage: 'contact',
-      tone:
-        newNoteCategory === 'bricolage-couture-modelisme-jardin' ||
-        newNoteCategory === 'cuisine-gastronomie'
-          ? 'wood'
-          : newNoteCategory === 'visites-monuments-nature' ||
-              newNoteCategory === 'audio-visuel'
-            ? 'sky'
-            : 'sage',
-      isCustom: true,
-    };
-    setCustomNotes((prev) => [created, ...prev]);
-    setNewNoteTitle('');
-    setNewNotePrompt('');
+    if (trimmedTitle.length < 3) {
+      setIdeaboxNotice('Le titre doit contenir au moins 3 caractères.');
+      return;
+    }
+    setIdeaboxNotice(null);
+
+    try {
+      const res = await fetch('/api/ideabox/notes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: trimmedTitle,
+          category: newNoteCategory,
+          prompt: trimmedPrompt,
+        }),
+      });
+      const data = (await res.json()) as {
+        note?: NotebookEntry;
+        ownerToken?: string;
+        state?: {
+          votes?: Record<string, { like: number; dislike: number }>;
+          checkedNoteIds?: string[];
+          customNotes?: NotebookEntry[];
+        };
+        error?: string;
+      };
+      if (!res.ok || !data.note) {
+        setIdeaboxNotice(data.error || 'Impossible d’enregistrer cette idée pour le moment.');
+        return;
+      }
+      if (data.ownerToken && data.note.id) {
+        setOwnedNoteTokens((prev) => ({
+          ...prev,
+          [data.note!.id]: data.ownerToken!,
+        }));
+      }
+      if (data.state) {
+        applyServerIdeaboxState(data.state);
+      } else {
+        setCustomNotes((prev) => [data.note!, ...prev]);
+      }
+      setNewNoteTitle('');
+      setNewNotePrompt('');
+      setIdeaboxNotice('Idée enregistrée et partagée dans la boîte à idées.');
+    } catch {
+      setIdeaboxNotice('Serveur injoignable pour enregistrer l’idée.');
+    }
   };
 
-  const deleteCustomNote = (id: string) => {
-    setCustomNotes((prev) => prev.filter((n) => n.id !== id));
-    setCheckedNoteIds((prev) => prev.filter((cid) => cid !== id));
-    setNoteVotes((prev) => {
-      if (!prev[id]) return prev;
-      const next = { ...prev };
-      delete next[id];
-      return next;
-    });
+  const deleteCustomNote = async (id: string) => {
+    const token = ownedNoteTokens[id];
+    const headers: Record<string, string> = {};
+    if (token) headers['X-Note-Token'] = token;
+    if (adminToken) headers['Authorization'] = `Bearer ${adminToken}`;
+
+    try {
+      const res = await fetch(`/api/ideabox/notes/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers,
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        setIdeaboxNotice(err.error || 'Suppression refusée.');
+        return;
+      }
+      const data = await res.json();
+      applyServerIdeaboxState(data);
+      setOwnedNoteTokens((prev) => {
+        const copy = { ...prev };
+        delete copy[id];
+        return copy;
+      });
+      setNoteVotes((prev) => {
+        if (!prev[id]) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    } catch {
+      setIdeaboxNotice('Impossible de joindre le serveur pour retirer cette idée.');
+    }
   };
 
   // Section 06: Références (YouTube, mails, docs, livres, ressources mises en avant)
@@ -1875,7 +2023,23 @@ export const PersonalSitePreview: React.FC<PersonalSitePreviewProps> = ({
           navLabel: 'Admin',
           subtitle: 'Textes, mises en avant & médias',
         }
-      : pages[activePageIndex] || pages[0];
+      : activePage === 'mentions-legales'
+        ? {
+            id: 'mentions-legales',
+            hash: '#mentions-legales',
+            label: 'Mentions légales',
+            navLabel: 'Mentions légales',
+            subtitle: 'Informations légales éditeur & hébergement',
+          }
+        : activePage === 'confidentialite'
+          ? {
+              id: 'confidentialite',
+              hash: '#confidentialite',
+              label: 'Confidentialité',
+              navLabel: 'Confidentialité',
+              subtitle: 'Données personnelles, chiffrement & lecteurs externes',
+            }
+          : pages[activePageIndex] || pages[0];
   const prevPage = pages[(activePageIndex - 1 + pages.length) % pages.length];
   const nextPage = pages[(activePageIndex + 1) % pages.length];
 
@@ -2912,10 +3076,14 @@ export const PersonalSitePreview: React.FC<PersonalSitePreviewProps> = ({
         const checkedCount = allNotes.filter((n) =>
           checkedNoteIds.includes(n.id)
         ).length;
-        const likedCount = allNotes.filter((n) => noteVotes[n.id] === 'like').length;
-        const dislikedCount = allNotes.filter(
-          (n) => noteVotes[n.id] === 'dislike'
-        ).length;
+        const likedCount = allNotes.reduce((sum, n) => {
+          const srv = serverVoteCounts[n.id]?.like || 0;
+          return sum + (srv > 0 ? srv : noteVotes[n.id] === 'like' ? 1 : 0);
+        }, 0);
+        const dislikedCount = allNotes.reduce((sum, n) => {
+          const srv = serverVoteCounts[n.id]?.dislike || 0;
+          return sum + (srv > 0 ? srv : noteVotes[n.id] === 'dislike' ? 1 : 0);
+        }, 0);
 
         return (
           <div className="space-y-6 min-w-0">
@@ -2986,6 +3154,11 @@ export const PersonalSitePreview: React.FC<PersonalSitePreviewProps> = ({
                 const vote = noteVotes[note.id];
                 const isLiked = vote === 'like';
                 const isDisliked = vote === 'dislike';
+                const likeCount = serverVoteCounts[note.id]?.like ?? (isLiked ? 1 : 0);
+                const dislikeCount = serverVoteCounts[note.id]?.dislike ?? (isDisliked ? 1 : 0);
+                const canDeleteCustom =
+                  Boolean(note.isCustom) &&
+                  (Boolean(ownedNoteTokens[note.id]) || Boolean(isAdminUnlocked && adminToken));
                 const cardSurface =
                   note.tone === 'wood'
                     ? 'atelier-wood border-[#B47846]/28'
@@ -3011,7 +3184,7 @@ export const PersonalSitePreview: React.FC<PersonalSitePreviewProps> = ({
                         <span className="font-mono text-[11px] font-semibold text-[#0369A1]">
                           {note.categoryLabel}
                         </span>
-                        {note.isCustom && (
+                        {canDeleteCustom && (
                           <button
                             type="button"
                             onClick={() => deleteCustomNote(note.id)}
@@ -3062,6 +3235,11 @@ export const PersonalSitePreview: React.FC<PersonalSitePreviewProps> = ({
                             <path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" />
                           </svg>
                           <span>J’aime</span>
+                          {likeCount > 0 && (
+                            <span className="font-mono text-[11px] tabular-nums opacity-85">
+                              ({likeCount})
+                            </span>
+                          )}
                         </button>
 
                         <button
@@ -3088,6 +3266,11 @@ export const PersonalSitePreview: React.FC<PersonalSitePreviewProps> = ({
                             <path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z" />
                           </svg>
                           <span>J’aime pas</span>
+                          {dislikeCount > 0 && (
+                            <span className="font-mono text-[11px] tabular-nums opacity-85">
+                              ({dislikeCount})
+                            </span>
+                          )}
                         </button>
                       </div>
 
@@ -3126,11 +3309,14 @@ export const PersonalSitePreview: React.FC<PersonalSitePreviewProps> = ({
             >
               <div className="space-y-1">
                 <p className="font-mono text-xs font-medium text-[#1E5643]">
-                  Boîte personnelle (enregistrée sur cet appareil)
+                  Boîte à idées partagée (enregistrée sur le serveur)
                 </p>
                 <h3 className="font-display text-xl font-semibold text-[#11241E]">
                   Ajouter une nouvelle idée ou question à la boîte à idées
                 </h3>
+                {ideaboxNotice && (
+                  <p className="text-xs font-medium text-[#0369A1]">{ideaboxNotice}</p>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
@@ -3646,6 +3832,21 @@ export const PersonalSitePreview: React.FC<PersonalSitePreviewProps> = ({
 
 
 
+            {/* PAGES LÉGALES (Mentions légales & Politique de confidentialité) */}
+            {(activePage === 'mentions-legales' || activePage === 'confidentialite') && (
+              <ScrollReveal immediate>
+                <Suspense fallback={<SectionLoadingFallback label="Chargement des informations légales…" />}>
+                  <LegalPagesView
+                    page={activePage}
+                    ownerName={dossier.fullName}
+                    domain={dossier.domain}
+                    location={dossier.location}
+                    onNavigatePage={goToPage}
+                  />
+                </Suspense>
+              </ScrollReveal>
+            )}
+
             {/* PAGE ADMIN · BACKOFFICE COMPLET DE CONFIGURATION */}
             {activePage === 'admin' && (
               <ScrollReveal immediate>
@@ -3683,31 +3884,6 @@ export const PersonalSitePreview: React.FC<PersonalSitePreviewProps> = ({
                     onNavigatePublicPage={(pageId: PublicPageId) => goToPage(pageId)}
                     dossier={dossier}
                     primaryPhotoSrc={primaryPhotoSrc}
-                    auditContext={{
-                      siteConfig,
-                      workbookItems,
-                      galleryItems,
-                      mediaTracks,
-                      ideas: [...customNotes, ...INITIAL_NOTEBOOK_NOTES].map((note) => ({
-                        id: note.id,
-                        categoryLabel: note.categoryLabel,
-                        title: note.title,
-                        prompt: note.prompt,
-                        targetPage: note.targetPage,
-                        isCustom: note.isCustom,
-                        checked: checkedNoteIds.includes(note.id),
-                        vote: noteVotes[note.id],
-                      })),
-                      references: allReferences.map((ref) => ({
-                        id: ref.id,
-                        formatLabel: ref.formatLabel,
-                        title: ref.title,
-                        sourceHandle: ref.sourceHandle,
-                        linkHref: ref.linkHref,
-                        featured: ref.featured,
-                      })),
-                      pages,
-                    }}
                   />
                 </Suspense>
               </ScrollReveal>

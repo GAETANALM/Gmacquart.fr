@@ -42,12 +42,12 @@ import {
   resolvePageBlocks,
   sortBlocksByGrid,
 } from '../data/pageBlocksStore';
-import { AuditWorkspacePanel } from './AuditWorkspacePanel';
 import { AdminMessagesPanel } from './AdminMessagesPanel';
-import { AuditGenerationContext } from '../data/siteAuditMarkdown';
 import { AdminImagePickerModal, SelectedImageResult } from './AdminImagePickerModal';
 import { AdminCardLivePreview } from './AdminCardLivePreview';
 import { AdminPageBlocksEditor } from './AdminPageBlocksEditor';
+import { AdminLockScreen } from './admin/AdminLockScreen';
+import { AdminSecurityPanel } from './admin/AdminSecurityPanel';
 
 type BackofficeSectionId =
   | 'overview'
@@ -85,7 +85,7 @@ const SECTION_NAV: { id: BackofficeSectionId; label: string; group: string }[] =
   { id: 'playlists', label: 'Playlists, Musiques & Vidéos', group: 'Médias' },
   { id: 'liens', label: 'YouTube, Suno & Liens externes', group: 'Médias' },
   { id: 'models3d', label: 'Objets 3D (3MF / STL / GLB)', group: 'Atelier 3D' },
-  { id: 'securite', label: 'Accès, Sauvegarde JSON & Audit', group: 'Système' },
+  { id: 'securite', label: 'Accès & Sauvegarde JSON', group: 'Système' },
 ];
 
 export interface AdminBackofficeProps {
@@ -119,7 +119,6 @@ export interface AdminBackofficeProps {
   hasPendingServerChanges?: boolean;
   onToggleAutoPublish?: () => void;
   onNavigatePublicPage: (pageId: PublicPageId) => void;
-  auditContext: AuditGenerationContext;
   dossier?: PersonalDossier;
   primaryPhotoSrc?: string;
 }
@@ -211,16 +210,9 @@ export const AdminBackofficeView: React.FC<AdminBackofficeProps> = ({
   hasPendingServerChanges = false,
   onToggleAutoPublish,
   onNavigatePublicPage,
-  auditContext,
   dossier,
   primaryPhotoSrc,
 }) => {
-  // Lock screen state
-  const [pinInput, setPinInput] = useState('');
-  const [claimConfirmInput, setClaimConfirmInput] = useState('');
-  const [pinError, setPinError] = useState('');
-  const [isAuthenticating, setIsAuthenticating] = useState(false);
-
   // Internal messages & tags moderation state
   const [siteMessages, setSiteMessages] = useState<SiteMessage[]>([]);
   const [messageTags, setMessageTags] = useState<MessageTag[]>([]);
@@ -403,10 +395,6 @@ export const AdminBackofficeView: React.FC<AdminBackofficeProps> = ({
   const [editing3dId, setEditing3dId] = useState<string | null>(null);
   const [edit3dLabel, setEdit3dLabel] = useState('');
   const [edit3dSubtitle, setEdit3dSubtitle] = useState('');
-
-  // Security & Backup state
-  const [newPinDraft, setNewPinDraft] = useState('');
-  const [confirmReset, setConfirmReset] = useState(false);
 
   const flashStatus = (msg: string) => {
     setErrorBanner(null);
@@ -750,138 +738,12 @@ export const AdminBackofficeView: React.FC<AdminBackofficeProps> = ({
 
   // Lock screen view
   if (!isUnlocked) {
-    const isFirstRunClaim = adminAuthSource === 'unclaimed';
-
     return (
-      <section id="site-admin" className="max-w-lg mx-auto py-8 sm:py-12">
-        <div className="bg-[#FCFDFC] border border-[#163029]/15 rounded-2xl p-6 sm:p-8 space-y-6">
-          <div className="space-y-2">
-            <p className="font-mono text-xs font-semibold text-[#8A562C]">
-              {isFirstRunClaim
-                ? 'Première configuration · Backoffice Administrateur'
-                : 'Accès protégé · Backoffice Administrateur'}
-            </p>
-            <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#11241E]">
-              {isFirstRunClaim
-                ? 'Définir votre code d’accès administrateur'
-                : 'Déverrouiller la console de configuration'}
-            </h2>
-            <p className="text-sm text-[#2F4E42] leading-relaxed">
-              {isFirstRunClaim
-                ? 'Choisissez un code personnel (4 caractères minimum) pour protéger la messagerie, la modération des commentaires et la configuration complète du site.'
-                : 'Saisissez votre code d’accès pour modérer la messagerie interne, paramétrer les pages publiques, gérer les cartes, objets 3D, playlists et liens.'}
-            </p>
-          </div>
-
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const clean = pinInput.trim();
-              if (isFirstRunClaim) {
-                if (clean.length < 4) {
-                  setPinError('Choisissez un code d’au moins 4 caractères.');
-                  return;
-                }
-                if (clean !== claimConfirmInput.trim()) {
-                  setPinError('Les deux saisies ne correspondent pas.');
-                  return;
-                }
-                setIsAuthenticating(true);
-                const result = await onClaim(clean);
-                setIsAuthenticating(false);
-                if (result.ok) {
-                  setPinError('');
-                  setPinInput('');
-                  setClaimConfirmInput('');
-                } else {
-                  setPinError(result.error || 'Initialisation impossible.');
-                }
-                return;
-              }
-
-              setIsAuthenticating(true);
-              const result = await onUnlock(clean);
-              setIsAuthenticating(false);
-              if (result.ok) {
-                setPinError('');
-                setPinInput('');
-              } else {
-                setPinError(result.error || 'Code d’accès incorrect.');
-              }
-            }}
-            className="space-y-4"
-          >
-            <div>
-              <label
-                htmlFor="admin-pin-input"
-                className="block text-xs font-semibold text-[#1F3A30] mb-1.5"
-              >
-                {isFirstRunClaim ? 'Nouveau code d’accès (4+ car.)' : 'Code d’accès administrateur'}
-              </label>
-              <input
-                id="admin-pin-input"
-                type="password"
-                autoComplete={isFirstRunClaim ? 'new-password' : 'current-password'}
-                required
-                value={pinInput}
-                onChange={(e) => {
-                  setPinInput(e.target.value);
-                  if (pinError) setPinError('');
-                }}
-                placeholder="••••"
-                className="w-full min-h-[46px] px-4 py-2 bg-white text-base font-mono tracking-widest text-[#11241E] border border-[#163029]/20 rounded-xl focus:outline-none focus:border-[#0369A1]"
-              />
-            </div>
-
-            {isFirstRunClaim && (
-              <div>
-                <label
-                  htmlFor="admin-pin-confirm"
-                  className="block text-xs font-semibold text-[#1F3A30] mb-1.5"
-                >
-                  Confirmer le code d’accès
-                </label>
-                <input
-                  id="admin-pin-confirm"
-                  type="password"
-                  autoComplete="new-password"
-                  required
-                  value={claimConfirmInput}
-                  onChange={(e) => {
-                    setClaimConfirmInput(e.target.value);
-                    if (pinError) setPinError('');
-                  }}
-                  placeholder="••••"
-                  className="w-full min-h-[46px] px-4 py-2 bg-white text-base font-mono tracking-widest text-[#11241E] border border-[#163029]/20 rounded-xl focus:outline-none focus:border-[#0369A1]"
-                />
-              </div>
-            )}
-
-            {pinError && (
-              <p role="alert" className="text-xs font-semibold text-[#9F1239]">
-                {pinError}
-              </p>
-            )}
-
-            <button
-              type="submit"
-              disabled={isAuthenticating}
-              className="w-full min-h-[46px] px-5 py-2.5 bg-[#163029] text-[#F4FAF6] text-sm font-semibold rounded-xl hover:bg-[#1E4339] active:scale-[0.98] disabled:opacity-50 transition-all"
-            >
-              {isAuthenticating
-                ? 'Vérification...'
-                : isFirstRunClaim
-                  ? 'Enregistrer le code et ouvrir le Backoffice'
-                  : 'Ouvrir le Backoffice'}
-            </button>
-
-            <p className="text-xs text-[#3D5E52] leading-relaxed pt-3 border-t border-[#163029]/10">
-              Vérification sécurisée côté serveur · Vous pouvez aussi définir{' '}
-              <span className="font-mono font-semibold">ADMIN_PASSCODE</span> dans les Secrets.
-            </p>
-          </form>
-        </div>
-      </section>
+      <AdminLockScreen
+        adminAuthSource={adminAuthSource}
+        onUnlock={onUnlock}
+        onClaim={onClaim}
+      />
     );
   }
 
@@ -1443,7 +1305,7 @@ export const AdminBackofficeView: React.FC<AdminBackofficeProps> = ({
         description: newTrackDesc.trim() || 'Vidéo YouTube ajoutée depuis le backoffice.',
         tags: tags.length > 0 ? tags : ['YouTube', 'Vidéo'],
         youtubeId: ytId,
-        embedUrl: `https://www.youtube.com/embed/${ytId}`,
+        embedUrl: `https://www.youtube-nocookie.com/embed/${ytId}?rel=0&playsinline=1`,
         externalUrl: `https://www.youtube.com/watch?v=${ytId}`,
         coverUrl: `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
       };
@@ -4517,155 +4379,17 @@ export const AdminBackofficeView: React.FC<AdminBackofficeProps> = ({
             />
           )}
 
-          {/* 8. SÉCURITÉ ACCÈS, SAUVEGARDE JSON & AUDIT */}
+          {/* 8. SÉCURITÉ ACCÈS & SAUVEGARDE JSON */}
           {activeSection === 'securite' && (
-            <div className="space-y-5">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    const clean = newPinDraft.trim();
-                    if (clean.length < 4) {
-                      flashError('Le code d’accès doit contenir au moins 4 caractères.');
-                      return;
-                    }
-                    const res = await onChangePin(clean);
-                    if (res.ok) {
-                      setNewPinDraft('');
-                      flashStatus('Code d’accès mis à jour sur le serveur');
-                    } else {
-                      flashError(res.error || 'Impossible de modifier le code d’accès.');
-                    }
-                  }}
-                  className="bg-[#FCFDFC] border border-[#163029]/14 rounded-2xl p-5 space-y-3"
-                >
-                  <h3 className="font-display text-lg font-semibold text-[#11241E]">
-                    Code d’accès Admin
-                  </h3>
-                  {adminAuthSource === 'env' ? (
-                    <p className="text-xs text-[#3D5E52] leading-relaxed">
-                      Ce code est actuellement piloté par la variable d’environnement{' '}
-                      <span className="font-mono font-semibold">ADMIN_PASSCODE</span> dans les
-                      Secrets de votre projet.
-                    </p>
-                  ) : (
-                    <>
-                      <p className="text-xs text-[#3D5E52]">
-                        Modifiez le code secret vérifié côté serveur pour ouvrir ce backoffice et
-                        modérer la messagerie.
-                      </p>
-                      <div className="flex gap-2">
-                        <input
-                          type="password"
-                          value={newPinDraft}
-                          onChange={(e) => setNewPinDraft(e.target.value)}
-                          placeholder="Nouveau code (4+ car.)"
-                          className="flex-1 min-h-[42px] px-3 py-1.5 bg-white text-sm font-mono text-[#11241E] border border-[#163029]/18 rounded-xl"
-                        />
-                        <button
-                          type="submit"
-                          className="min-h-[42px] px-4 py-1.5 rounded-xl bg-[#163029] text-[#F4FAF6] text-xs font-semibold"
-                        >
-                          Changer
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </form>
-
-                <div className="bg-[#FCFDFC] border border-[#163029]/14 rounded-2xl p-5 space-y-3">
-                  <h3 className="font-display text-lg font-semibold text-[#11241E]">
-                    Sauvegarde &amp; Transfert JSON
-                  </h3>
-                  <p className="text-xs text-[#3D5E52]">
-                    Exporte toute la configuration (pages, textes, cartes, créations, photos,
-                    playlists, liens, catalogue 3D, outils, idées, références et audit). Note : les
-                    fichiers importés localement depuis votre disque restent stockés dans le
-                    navigateur et ne sont pas embarqués dans le JSON.
-                  </p>
-                  <div className="flex flex-col gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const res = onExportJson();
-                        if (res && res.omittedLocalMedia > 0) {
-                          flashStatus(
-                            `Sauvegarde JSON téléchargée (${res.omittedLocalMedia} média(s) locaux exclus du fichier)`
-                          );
-                        } else {
-                          flashStatus('Sauvegarde JSON complète téléchargée');
-                        }
-                      }}
-                      className="min-h-[40px] px-4 py-2 rounded-xl bg-[#163029] text-[#F4FAF6] text-xs font-semibold hover:bg-[#1E4339]"
-                    >
-                      Télécharger ma sauvegarde complète (.json)
-                    </button>
-
-                    <label className="min-h-[40px] px-4 py-2 rounded-xl bg-white border border-[#163029]/18 text-xs font-semibold text-[#11241E] hover:border-[#0369A1] cursor-pointer flex items-center justify-center">
-                      <span>Importer une sauvegarde (.json)</span>
-                      <input
-                        type="file"
-                        accept="application/json,.json"
-                        className="sr-only"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
-                          const reader = new FileReader();
-                          reader.onload = () => {
-                            const ok = onImportJson(String(reader.result || ''));
-                            if (ok) {
-                              flashStatus('Sauvegarde JSON importée avec succès');
-                            } else {
-                              flashError('Fichier JSON invalide ou incompatible');
-                            }
-                          };
-                          reader.readAsText(file);
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
-
-                    {!confirmReset ? (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmReset(true)}
-                        className="min-h-[36px] px-3 py-1 text-xs font-semibold text-[#9F1239] hover:underline"
-                      >
-                        Réinitialiser tout aux valeurs d’origine
-                      </button>
-                    ) : (
-                      <div className="p-3 rounded-xl bg-[#FFF1F2] border border-[#9F1239]/30 space-y-2">
-                        <p className="text-xs font-semibold text-[#881337]">
-                          Confirmer la réinitialisation complète ?
-                        </p>
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onResetAll();
-                              setConfirmReset(false);
-                              flashStatus('Configuration restaurée aux valeurs d’origine');
-                            }}
-                            className="min-h-[34px] px-3 py-1 rounded-lg bg-[#9F1239] text-white text-xs font-semibold"
-                          >
-                            Oui, réinitialiser
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmReset(false)}
-                            className="min-h-[34px] px-3 py-1 rounded-lg bg-white text-xs font-semibold text-[#11241E]"
-                          >
-                            Annuler
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <AuditWorkspacePanel context={auditContext} onFlashStatus={flashStatus} />
-            </div>
+            <AdminSecurityPanel
+              adminAuthSource={adminAuthSource}
+              onChangePin={onChangePin}
+              onExportJson={onExportJson}
+              onImportJson={onImportJson}
+              onResetAll={onResetAll}
+              onFlashStatus={flashStatus}
+              onFlashError={flashError}
+            />
           )}
         </div>
       </div>

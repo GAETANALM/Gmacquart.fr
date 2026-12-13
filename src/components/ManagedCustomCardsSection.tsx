@@ -8,7 +8,7 @@ import {
   sanitizeExternalUrl,
   sanitizeImageSrc,
 } from '../data/adminBackofficeStore';
-import { PageId } from '../App';
+import type { PageId } from '../data/navigationConfig';
 
 interface ManagedCustomCardsSectionProps {
   pageId: PublicPageId;

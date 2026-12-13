@@ -85,6 +85,7 @@ export const MultimediaDock: React.FC<MultimediaDockProps> = ({
   const [mediaDuration, setMediaDuration] = useState(activeTrack?.durationSec || 120);
   const [volume, setVolume] = useState(0.6);
   const [mediaError, setMediaError] = useState<string | null>(null);
+  const [isEmbedLoaded, setIsEmbedLoaded] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -96,6 +97,13 @@ export const MultimediaDock: React.FC<MultimediaDockProps> = ({
   const safeSrcUrl = sanitizeMediaUrl(activeTrack?.srcUrl);
   const safeEmbedUrl = sanitizeEmbedUrl(activeTrack?.embedUrl);
   const safeExternalTrackUrl = sanitizeExternalUrl(activeTrack?.externalUrl);
+
+  // Authorize external embed iframe only after an explicit user click (play action or facade button)
+  useEffect(() => {
+    if (playRequestNonce > 0 && isPlaying && isEmbedTrack) {
+      setIsEmbedLoaded(true);
+    }
+  }, [playRequestNonce, isPlaying, isEmbedTrack]);
 
   // Sync browsing playlist when active playlist updates
   useEffect(() => {
@@ -647,7 +655,7 @@ export const MultimediaDock: React.FC<MultimediaDockProps> = ({
           </div>
         </div>
 
-        {/* Contrôles selon le type de piste (Audio/Vidéo local OU Suno / YouTube intégré) */}
+        {/* Contrôles selon le type de piste (Audio/Vidéo local OU Suno / YouTube intégré au clic) */}
         {isEmbedTrack && safeEmbedUrl ? (
           <div>
             <div className="px-3 py-1.5 flex items-center justify-between gap-2 bg-white/80 border-b border-[#163029]/8">
@@ -666,6 +674,16 @@ export const MultimediaDock: React.FC<MultimediaDockProps> = ({
                 >
                   Suiv. ⏭
                 </button>
+                {isEmbedLoaded && (
+                  <button
+                    type="button"
+                    onClick={() => setIsEmbedLoaded(false)}
+                    className="min-h-[30px] px-2 rounded-lg bg-[#F1F5F9] text-[10px] font-medium text-[#475569] hover:text-[#0F2734]"
+                    title="Décharger le lecteur externe"
+                  >
+                    Fermer lecteur
+                  </button>
+                )}
               </div>
               {safeExternalTrackUrl && (
                 <a
@@ -678,26 +696,52 @@ export const MultimediaDock: React.FC<MultimediaDockProps> = ({
                 </a>
               )}
             </div>
-            <div className={isYouTubeTrack ? 'bg-black' : 'bg-[#0F231C]'}>
-              <iframe
-                key={`${activeTrack.id}-${playRequestNonce}`}
-                src={
-                  isPlaying
-                    ? `${safeEmbedUrl}${safeEmbedUrl.includes('?') ? '&' : '?'}autoplay=1`
-                    : safeEmbedUrl
-                }
-                title={`${activeTrack.title} — ${isYouTubeTrack ? 'Lecteur YouTube' : 'Lecteur Suno'}`}
-                sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
-                referrerPolicy="strict-origin-when-cross-origin"
-                allow="autoplay; encrypted-media; clipboard-write; picture-in-picture; fullscreen"
-                allowFullScreen
-                className={
-                  isYouTubeTrack
-                    ? 'w-full aspect-video border-0 block'
-                    : 'w-full h-[152px] border-0 block'
-                }
-              />
-            </div>
+            {isEmbedLoaded ? (
+              <div className={isYouTubeTrack ? 'bg-black' : 'bg-[#0F231C]'}>
+                <iframe
+                  key={`${activeTrack.id}-${playRequestNonce}`}
+                  src={
+                    isPlaying
+                      ? `${safeEmbedUrl}${safeEmbedUrl.includes('?') ? '&' : '?'}autoplay=1`
+                      : safeEmbedUrl
+                  }
+                  title={`${activeTrack.title} — ${isYouTubeTrack ? 'Lecteur YouTube sans cookies' : 'Lecteur Suno'}`}
+                  sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  allow="autoplay; encrypted-media; clipboard-write; picture-in-picture; fullscreen"
+                  allowFullScreen
+                  className={
+                    isYouTubeTrack
+                      ? 'w-full aspect-video border-0 block'
+                      : 'w-full h-[152px] border-0 block'
+                  }
+                />
+              </div>
+            ) : (
+              <div className="px-3.5 py-3 bg-[#10241D] text-[#F4FAF6] space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="font-mono text-[10px] font-semibold text-[#7DD3FC]">
+                    {isYouTubeTrack
+                      ? 'YouTube sans cookies (youtube-nocookie.com)'
+                      : 'Lecteur externe Suno (suno.com)'}
+                  </p>
+                </div>
+                <p className="text-[11px] text-[#CBE4D5] leading-relaxed">
+                  Pour protéger votre vie privée, aucun contenu externe n’est chargé avant votre
+                  clic.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsEmbedLoaded(true);
+                    if (!isPlaying) onTogglePlay();
+                  }}
+                  className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold transition-colors"
+                >
+                  ▶ Charger et lire le lecteur {isYouTubeTrack ? 'YouTube' : 'Suno'}
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <div className="px-3 py-2.5 space-y-2">

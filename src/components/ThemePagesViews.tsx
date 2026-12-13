@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useMemo, useRef, useState } from 'react';
 import {
   GalleryPhotoItem,
   MediaTrack,
@@ -6,7 +6,8 @@ import {
   SiteContentConfig,
   WorkbookItem,
 } from '../types';
-import { PageId } from '../App';
+import type { PageId } from '../data/navigationConfig';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { CreationDetailModal } from './BlogWorkbookAdminViews';
 import { MusicLibraryView } from './MusicLibraryView';
 import { PageBlockRenderer } from './PageBlockRenderer';
@@ -32,8 +33,9 @@ import cerveauAssistantUrl from '../assets/images/cerveau_cybernetique_assistant
 import caricaturePolyvalentUrl from '../assets/images/caricature_polyvalent_android_1796238940645.webp';
 import creationMediaStudioUrl from '../assets/images/creation_media_studio_1796494108882.webp';
 
-const Model3DViewer = lazy(() =>
-  import('./Model3DViewer').then((m) => ({ default: m.Model3DViewer }))
+const Model3DViewer = lazyWithRetry(
+  () => import('./Model3DViewer').then((m) => ({ default: m.Model3DViewer })),
+  'Model3DViewer'
 );
 
 export type DedicatedThemePageId =
